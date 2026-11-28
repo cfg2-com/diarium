@@ -127,6 +127,31 @@ function Convert-MovToMp4 {
     return ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $DestinationFile))
 }
 
+function Write-FileWithRetry {
+    param(
+        [string]$LiteralPath,
+        [string]$Value,
+        [string]$Encoding = 'UTF8',
+        [int]$MaxRetries = 5,
+        [int]$DelayMs = 500
+    )
+    
+    for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
+        try {
+            Set-Content -LiteralPath $LiteralPath -Value $Value -Encoding $Encoding
+            return $true
+        }
+        catch [System.IO.IOException] {
+            if ($attempt -eq $MaxRetries) {
+                throw
+            }
+            Log-Message "⚠ File locked (attempt $attempt/$MaxRetries), retrying in $($DelayMs)ms..."
+            Start-Sleep -Milliseconds $DelayMs
+            $DelayMs *= 2
+        }
+    }
+}
+
 $configPath = Join-Path -Path $PSScriptRoot -ChildPath 'config.psd1'
 $config = $null
 
@@ -581,8 +606,8 @@ $header
 $content$attachmentsSection$locationSection
 "@
     
-    # Write to file
-    Set-Content -LiteralPath $filePath -Value $markdownContent -Encoding UTF8
+    # Write to file with retry logic for locked files
+    Write-FileWithRetry -LiteralPath $filePath -Value $markdownContent -Encoding UTF8
     Log-Message "Created: $filePath"
     if ($entryExists) {
         $entriesReplaced++
