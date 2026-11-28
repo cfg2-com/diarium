@@ -9,6 +9,7 @@ Scripts and utilities for exporting and converting [Diarium](https://diariumapp.
 - [Configuration](#configuration)
 - [Usage](#usage)
   - [Overwrite Parameter](#overwrite-parameter)
+  - [CleanupOnSuccess Parameter](#cleanuponsuccess-parameter)
 - [ConvertToMarkdown.ps1](#convertttomarkdownps1)
 - [Output Format](#output-format)
 - [Troubleshooting](#troubleshooting)
@@ -42,6 +43,7 @@ Create a `config.psd1` file in the `/src` folder by copying `config.template.psd
     ZipFolder = 'C:\Users\you\Backup\Diarium'
     Overwrite = $true
     FFmpegMovToMp4 = $false
+    CleanupOnSuccess = $true
 }
 ```
 
@@ -49,6 +51,7 @@ Create a `config.psd1` file in the `/src` folder by copying `config.template.psd
 - `ZipFolder` (required): The folder where you export your Diarium zip files
 - `Overwrite` (optional, default: `$true`): If `$true`, overwrites existing markdown files. If `$false`, skips existing markdown files and logs them as skipped
 - `FFmpegMovToMp4` (optional, default: `$false`): If `$true`, converts `.mov` attachments to `.mp4` with `ffmpeg` when available. If `ffmpeg` is not found, `.mov` files are copied as-is
+- `CleanupOnSuccess` (optional, default: `$true`): If `$true`, automatically deletes temporary files (`.zip.converted`, `.json`, and `*-media` folders) after successful conversion. If `$false`, keeps these files for inspection or reprocessing
 
 ## Usage
 
@@ -66,6 +69,9 @@ Run the script from PowerShell in the `/src` directory:
 
 # Convert .mov attachments to .mp4 with ffmpeg (if available)
 .\ConvertToMarkdown.ps1 -FFmpegMovToMp4 $true
+
+# Disable cleanup to keep temporary files
+.\ConvertToMarkdown.ps1 -CleanupOnSuccess $false
 ```
 
 The script will:
@@ -74,6 +80,7 @@ The script will:
 3. Convert entries to Markdown format
 4. Organize by date in `Diarium\YYYY\MM` folders
 5. Include attachments and location data
+6. Clean up temporary files (if `CleanupOnSuccess` is enabled)
 
 ### Overwrite Parameter
 
@@ -101,6 +108,36 @@ The script supports an optional `Overwrite` parameter to control whether existin
 Attachments are now only copied/created when missing. Existing attachment files are always skipped.
 
 When files are skipped, they are logged to the console with format: `Skipped: C:\path\to\file.md`
+
+### CleanupOnSuccess Parameter
+
+The script supports an optional `CleanupOnSuccess` parameter to control whether temporary extraction files should be cleaned up after successful conversion:
+
+| Setting | Behavior |
+|---------|----------|
+| `-CleanupOnSuccess $true` | Deletes temporary files (`.zip.converted`, `.json`, `*-media` folders) after successful conversion |
+| `-CleanupOnSuccess $false` | Keeps temporary files for inspection or manual processing |
+
+Cleanup only occurs when **all** of the following conditions are met:
+1. `CleanupOnSuccess` is set to `$true`
+2. No entry markdown files failed to write
+3. No attachment files failed to copy
+
+If any processing errors occur, cleanup is automatically skipped and you'll see a warning message.
+
+**Examples:**
+
+```powershell
+# Default behavior: cleanup enabled
+.\ConvertToMarkdown.ps1
+
+# Keep temporary files
+.\ConvertToMarkdown.ps1 -CleanupOnSuccess $false
+
+# Or configure in config.psd1
+# Edit config.psd1 and set: CleanupOnSuccess = $true (or $false)
+# Then run: .\ConvertToMarkdown.ps1
+```
 
 ## ConvertToMarkdown.ps1
 

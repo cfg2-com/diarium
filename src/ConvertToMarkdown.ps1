@@ -20,8 +20,8 @@ If $true, converts .mov attachments to .mp4 using ffmpeg (if available).
 If $false (default), keeps .mov attachments as-is.
 
 .PARAMETER CleanupOnSuccess
-If $true (default), deletes the zip file after successful conversion.
-If $false, keeps the zip file.
+If $true (default), deletes the zip file and other temporary files after successful conversion.
+If $false, keeps all files.
 
 .EXAMPLE
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium'
