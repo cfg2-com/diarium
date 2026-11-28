@@ -328,8 +328,10 @@ if ($FFmpegMovToMp4) {
 $entriesWritten = 0
 $entriesReplaced = 0
 $entriesSkipped = 0
+$entriesFailedToWrite = 0
 $attachmentsWritten = 0
 $attachmentsSkipped = 0
+$attachmentsFailedToCopy = 0
 $movConvertedToMp4 = 0
 $movNotConverted = 0
 
@@ -460,7 +462,15 @@ foreach ($entry in $entries) {
                                 $shouldCopy = $false
                             }
                             else {
-                                Copy-Item -LiteralPath $sourceFile -Destination $fallbackDestFile -Force | Out-Null
+                                try {
+                                    Copy-Item -LiteralPath $sourceFile -Destination $fallbackDestFile -Force -ErrorAction Stop
+                                }
+                                catch {
+                                    Log-Message "ERROR: Failed to copy fallback MOV file '$sourceFile' to '$fallbackDestFile': $_"
+                                    $attachmentsWritten--
+                                    $attachmentsFailedToCopy++
+                                    $shouldCopy = $false
+                                }
                             }
 
                             $prefixedFileName = $fallbackPrefixedFileName
@@ -472,7 +482,15 @@ foreach ($entry in $entries) {
                         }
                     }
                     else {
-                        Copy-Item -LiteralPath $sourceFile -Destination $destFile -Force | Out-Null
+                        try {
+                            Copy-Item -LiteralPath $sourceFile -Destination $destFile -Force -ErrorAction Stop
+                        }
+                        catch {
+                            Log-Message "ERROR: Failed to copy attachment '$sourceFile' to '$destFile': $_"
+                            $attachmentsWritten--
+                            $attachmentsFailedToCopy++
+                            $shouldCopy = $false
+                        }
                     }
                 }
                 
@@ -614,13 +632,20 @@ $content$attachmentsSection$locationSection
 "@
     
     # Write to file with retry logic for locked files
-    Write-FileWithRetry -LiteralPath $filePath -Value $markdownContent -Encoding UTF8
-    Log-Message "Created: $filePath"
-    if ($entryExists) {
-        $entriesReplaced++
+    try {
+        Write-FileWithRetry -LiteralPath $filePath -Value $markdownContent -Encoding UTF8
+        if ($entryExists) {
+            Log-Message "Ownerwrote: $filePath"
+            $entriesReplaced++
+        }
+        else {
+            Log-Message "Created: $filePath"
+            $entriesWritten++
+        }
     }
-    else {
-        $entriesWritten++
+    catch {
+        Log-Message "ERROR: Failed to write entry file '$filePath': $_"
+        $entriesFailedToWrite++
     }
 }
 
@@ -802,8 +827,8 @@ Log-Message "Index generation completed"
 Log-Message "================================"
 Log-Message "Markdown conversion completed"
 Log-Message "================================"
-Log-Message "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
-Log-Message "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
+Log-Message "Entries Created/Replaced/Skipped/Failed: $entriesWritten/$entriesReplaced/$entriesSkipped/$entriesFailedToWrite"
+Log-Message "Attachments Written/Skipped/Failed: $attachmentsWritten/$attachmentsSkipped/$attachmentsFailedToCopy"
 Log-Message "MOV Converted to MP4: $movConvertedToMp4"
 Log-Message "MOV Files NOT Converted: $movNotConverted"
 Log-Message "Files created in: $diariumFolder"
