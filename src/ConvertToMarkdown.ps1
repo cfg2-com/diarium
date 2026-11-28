@@ -12,18 +12,26 @@ config.psd1.
 Path to the folder that contains the zip file to extract.
 
 .PARAMETER Overwrite
-If $true, overwrites existing markdown files and attachments.
-If $false (default), skips existing files and logs them as skipped.
+If $true, overwrites existing markdown files.
+If $false, skips existing markdown files and logs them as skipped.
+
+.PARAMETER FFmpegMovToMp4
+If $true, converts .mov attachments to .mp4 using ffmpeg (if available).
+If $false (default), keeps .mov attachments as-is.
 
 .EXAMPLE
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium'
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium' -Overwrite $true
+.\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium' -FFmpegMovToMp4 $true
 
 .NOTES
 If -ZipFolder is not provided, the script reads ZipFolder from
 config.psd1 in the script folder.
 
 If -Overwrite is not provided, the script reads Overwrite from
+config.psd1 in the script folder (default: $true).
+
+If -FFmpegMovToMp4 is not provided, the script reads FFmpegMovToMp4 from
 config.psd1 in the script folder (default: $false).
 #>
 param(
@@ -31,7 +39,10 @@ param(
     [string]$ZipFolder,
     
     [Parameter(Mandatory = $false)]
-    [bool]$Overwrite = $false
+    [bool]$Overwrite = $true,
+
+    [Parameter(Mandatory = $false)]
+    [bool]$FFmpegMovToMp4 = $false
 )
 
 Set-StrictMode -Version Latest
@@ -95,11 +106,31 @@ function Normalize-SpecialCharacters {
     return $Text
 }
 
+function Convert-MovToMp4 {
+    param(
+        [string]$SourceFile,
+        [string]$DestinationFile
+    )
 
+    $ffmpegArgs = @(
+        '-n',
+        '-i',
+        $SourceFile,
+        '-movflags',
+        '+faststart',
+        '-loglevel',
+        'error',
+        $DestinationFile
+    )
+
+    & ffmpeg @ffmpegArgs
+    return ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $DestinationFile))
+}
 
 $configPath = Join-Path -Path $PSScriptRoot -ChildPath 'config.psd1'
+$config = $null
 
-if ([string]::IsNullOrWhiteSpace($ZipFolder) -and (Test-Path -LiteralPath $configPath)) {
+if (Test-Path -LiteralPath $configPath) {
     try {
         $config = Import-PowerShellDataFile -LiteralPath $configPath
     }
@@ -108,13 +139,17 @@ if ([string]::IsNullOrWhiteSpace($ZipFolder) -and (Test-Path -LiteralPath $confi
         # Safely dot-source the .psd1 file as a hashtable
         $config = & ([scriptblock]::Create((Get-Content -LiteralPath $configPath -Raw)))
     }
-    
-    if ($null -ne $config -and $config.ContainsKey('ZipFolder')) {
+
+    if (-not $PSBoundParameters.ContainsKey('ZipFolder') -and $null -ne $config -and $config.ContainsKey('ZipFolder')) {
         $ZipFolder = [string]$config.ZipFolder
     }
     
-    if ($null -ne $config -and $config.ContainsKey('Overwrite')) {
+    if (-not $PSBoundParameters.ContainsKey('Overwrite') -and $null -ne $config -and $config.ContainsKey('Overwrite')) {
         $Overwrite = [bool]$config.Overwrite
+    }
+
+    if (-not $PSBoundParameters.ContainsKey('FFmpegMovToMp4') -and $null -ne $config -and $config.ContainsKey('FFmpegMovToMp4')) {
+        $FFmpegMovToMp4 = [bool]$config.FFmpegMovToMp4
     }
 }
 
@@ -249,17 +284,28 @@ Log-Message "================================"
 Log-Message "Conversion started"
 Log-Message "ZipFolder: $ZipFolder"
 Log-Message "Overwrite: $Overwrite"
+Log-Message "FFmpegMovToMp4: $FFmpegMovToMp4"
 Log-Message "Output folder: $diariumFolder"
 Log-Message "Log file: $logFilePath"
 Log-Message "Media folder: $mediaFolderName"
 Log-Message "================================"
 Log-Message "Processing $($entries.Count) entries..."
 
+$ffmpegAvailable = $false
+if ($FFmpegMovToMp4) {
+    $ffmpegAvailable = $null -ne (Get-Command ffmpeg -ErrorAction SilentlyContinue)
+    if (-not $ffmpegAvailable) {
+        Log-Message "WARNING: FFmpegMovToMp4 is enabled, but ffmpeg was not found on PATH. .mov files will be copied without conversion."
+    }
+}
+
 # Initialize counters for statistics
 $entriesWritten = 0
+$entriesReplaced = 0
 $entriesSkipped = 0
 $attachmentsWritten = 0
 $attachmentsSkipped = 0
+$movConvertedToMp4 = 0
 
 # Track entries per day to handle duplicates with the same timestamp
 $entriesPerDay = @{}
@@ -335,14 +381,20 @@ foreach ($entry in $entries) {
             $attFileName = Split-Path -Path $attachment -Leaf
             $fileExtension = [System.IO.Path]::GetExtension($attFileName).ToLower()
             $baseFileName = [System.IO.Path]::GetFileNameWithoutExtension($attFileName)
+            $outputExtension = $fileExtension
+            $convertMovToMp4 = ($FFmpegMovToMp4 -and $ffmpegAvailable -and $fileExtension -eq '.mov')
+            if ($convertMovToMp4) {
+                $outputExtension = '.mp4'
+            }
             
             # Include entry number if this isn't the first entry of the day to avoid conflicts
             if ($entryNumber -eq 1) {
-                $prefixedFileName = "$datePrefix`_$baseFileName$fileExtension"
+                $prefixedBaseName = "$datePrefix`_$baseFileName"
             }
             else {
-                $prefixedFileName = "$datePrefix`_$entryNumber`_$baseFileName$fileExtension"
+                $prefixedBaseName = "$datePrefix`_$entryNumber`_$baseFileName"
             }
+            $prefixedFileName = "$prefixedBaseName$outputExtension"
             
             # Copy the attachment file from media folder to attachments subfolder with date prefix
             # Replace 'media/' prefix with the actual media folder name if it exists
@@ -353,39 +405,67 @@ foreach ($entry in $entries) {
             $sourceFile = Join-Path -Path $ZipFolder -ChildPath $attachmentPath
             $destFile = Join-Path -Path $attachmentsFolder -ChildPath $prefixedFileName
             
-            # Check if destination exists and Overwrite is false
+            # Attachments are never overwritten: copy/create only when missing
             $shouldCopy = $true
-            if ((Test-Path -LiteralPath $destFile) -and -not $Overwrite) {
+            if (Test-Path -LiteralPath $destFile) {
                 Log-Message "Skipped: $destFile"
                 $attachmentsSkipped++
                 $shouldCopy = $false
             }
             else {
-                # Destination doesn't exist (or Overwrite is true), so this will be written/copied
+                # Destination doesn't exist, so this will be written/copied
                 $attachmentsWritten++
             }
             
             if (Test-Path -LiteralPath $sourceFile) {
                 if ($shouldCopy) {
-                    Copy-Item -LiteralPath $sourceFile -Destination $destFile -Force | Out-Null
+                    if ($convertMovToMp4) {
+                        Log-Message "Converting MOV to MP4: $attFileName -> $prefixedFileName"
+                        $converted = Convert-MovToMp4 -SourceFile $sourceFile -DestinationFile $destFile
+                        if (-not $converted) {
+                            $fallbackPrefixedFileName = "$prefixedBaseName$fileExtension"
+                            $fallbackDestFile = Join-Path -Path $attachmentsFolder -ChildPath $fallbackPrefixedFileName
+                            Log-Message "WARNING: FFmpeg conversion failed for '$attFileName'. Falling back to original MOV attachment."
+
+                            if (Test-Path -LiteralPath $fallbackDestFile) {
+                                Log-Message "Skipped: $fallbackDestFile"
+                                $attachmentsWritten--
+                                $attachmentsSkipped++
+                                $shouldCopy = $false
+                            }
+                            else {
+                                Copy-Item -LiteralPath $sourceFile -Destination $fallbackDestFile -Force | Out-Null
+                            }
+
+                            $prefixedFileName = $fallbackPrefixedFileName
+                            $destFile = $fallbackDestFile
+                            $outputExtension = $fileExtension
+                        }
+                        else {
+                            $movConvertedToMp4++
+                        }
+                    }
+                    else {
+                        Copy-Item -LiteralPath $sourceFile -Destination $destFile -Force | Out-Null
+                    }
                 }
                 
                 # Handle different media types
-                if ($fileExtension -eq '.mp4') {
+                if ($outputExtension -eq '.mp4') {
                     # MP4 videos - embed with HTML5 video tag
                     $attachmentsSection += "`n<video width=`"100%`" controls>`n"
                     $attachmentsSection += "  <source src=`"./attachments/$prefixedFileName`" type=`"video/mp4`">`n"
                     $attachmentsSection += "  Your browser does not support the video tag.`n"
                     $attachmentsSection += "</video>`n"
                 }
-                elseif ($fileExtension -eq '.webm') {
+                elseif ($outputExtension -eq '.webm') {
                     # WebM videos - embed with HTML5 video tag
                     $attachmentsSection += "`n<video width=`"100%`" controls>`n"
                     $attachmentsSection += "  <source src=`"./attachments/$prefixedFileName`" type=`"video/webm`">`n"
                     $attachmentsSection += "  Your browser does not support the video tag.`n"
                     $attachmentsSection += "</video>`n"
                 }
-                elseif ($fileExtension -in @('.avi', '.mov', '.mkv', '.flv')) {
+                elseif ($outputExtension -in @('.avi', '.mov', '.mkv', '.flv')) {
                     # Other video formats - create link since they may not be natively supported
                     $attachmentsSection += "`n[🎬 $attFileName](./attachments/$prefixedFileName)`n"
                 }
@@ -397,19 +477,19 @@ foreach ($entry in $entries) {
             else {
                 Write-Warning "Attachment not found: $sourceFile"
                 # Still add reference even if file not found
-                if ($fileExtension -eq '.mp4') {
+                if ($outputExtension -eq '.mp4') {
                     $attachmentsSection += "`n<video width=`"100%`" controls>`n"
                     $attachmentsSection += "  <source src=`"./attachments/$prefixedFileName`" type=`"video/mp4`">`n"
                     $attachmentsSection += "  Your browser does not support the video tag.`n"
                     $attachmentsSection += "</video>`n"
                 }
-                elseif ($fileExtension -eq '.webm') {
+                elseif ($outputExtension -eq '.webm') {
                     $attachmentsSection += "`n<video width=`"100%`" controls>`n"
                     $attachmentsSection += "  <source src=`"./attachments/$prefixedFileName`" type=`"video/webm`">`n"
                     $attachmentsSection += "  Your browser does not support the video tag.`n"
                     $attachmentsSection += "</video>`n"
                 }
-                elseif ($fileExtension -in @('.avi', '.mov', '.mkv', '.flv')) {
+                elseif ($outputExtension -in @('.avi', '.mov', '.mkv', '.flv')) {
                     $attachmentsSection += "`n[🎬 $attFileName](./attachments/$prefixedFileName)`n"
                 }
                 else {
@@ -419,8 +499,10 @@ foreach ($entry in $entries) {
         }
     }
     
+    $entryExists = Test-Path -LiteralPath $filePath
+
     # Check if file exists and Overwrite is false
-    if ((Test-Path -LiteralPath $filePath) -and -not $Overwrite) {
+    if ($entryExists -and -not $Overwrite) {
         Log-Message "Skipped: $filePath"
         $entriesSkipped++
         continue
@@ -502,22 +584,29 @@ $content$attachmentsSection$locationSection
     # Write to file
     Set-Content -LiteralPath $filePath -Value $markdownContent -Encoding UTF8
     Log-Message "Created: $filePath"
-    $entriesWritten++
+    if ($entryExists) {
+        $entriesReplaced++
+    }
+    else {
+        $entriesWritten++
+    }
 }
 
 Log-Message "================================"
 Log-Message "Markdown conversion completed"
 Log-Message "================================"
-Log-Message "Entries Written/Skipped: $entriesWritten/$entriesSkipped"
+Log-Message "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
 Log-Message "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
+Log-Message "MOV Converted to MP4: $movConvertedToMp4"
 Log-Message "Files created in: $diariumFolder"
 Log-Message "================================"
 
 Write-Host ""
 Write-Host "Markdown conversion completed. Files created in '$diariumFolder'"
 Write-Host ""
-Write-Host "Entries Written/Skipped: $entriesWritten/$entriesSkipped"
+Write-Host "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
 Write-Host "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
+Write-Host "MOV Converted to MP4: $movConvertedToMp4"
 
 # Generate index files
 Log-Message "================================"

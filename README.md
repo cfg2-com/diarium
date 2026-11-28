@@ -40,27 +40,32 @@ Create a `config.psd1` file in the `/src` folder by copying `config.template.psd
 ```powershell
 @{
     ZipFolder = 'C:\Users\you\Backup\Diarium'
-    Overwrite = $false
+    Overwrite = $true
+    FFmpegMovToMp4 = $false
 }
 ```
 
 **Settings:**
 - `ZipFolder` (required): The folder where you export your Diarium zip files
-- `Overwrite` (optional, default: `$false`): If `$true`, overwrites existing markdown files and attachments. If `$false`, skips existing files and logs them as skipped
+- `Overwrite` (optional, default: `$true`): If `$true`, overwrites existing markdown files. If `$false`, skips existing markdown files and logs them as skipped
+- `FFmpegMovToMp4` (optional, default: `$false`): If `$true`, converts `.mov` attachments to `.mp4` with `ffmpeg` when available. If `ffmpeg` is not found, `.mov` files are copied as-is
 
 ## Usage
 
 Run the script from PowerShell in the `/src` directory:
 
 ```powershell
-# Default: Skip existing files (safe, non-destructive)
+# Default: Overwrite existing files
 .\ConvertToMarkdown.ps1
 
 # Or with explicit folder path
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Users\you\Backup\Diarium'
 
-# Overwrite all files (recreate markdown and attachments)
+# Overwrite all markdown files
 .\ConvertToMarkdown.ps1 -Overwrite $true
+
+# Convert .mov attachments to .mp4 with ffmpeg (if available)
+.\ConvertToMarkdown.ps1 -FFmpegMovToMp4 $true
 ```
 
 The script will:
@@ -72,17 +77,17 @@ The script will:
 
 ### Overwrite Parameter
 
-The script supports an optional `Overwrite` parameter to control whether existing files should be recreated:
+The script supports an optional `Overwrite` parameter to control whether existing markdown files should be recreated:
 
 | Setting | Behavior |
 |---------|----------|
-| `-Overwrite $false` (default) | Skips existing markdown and attachment files; only creates new entries |
-| `-Overwrite $true` | Recreates all markdown and attachment files, overwriting existing ones |
+| `-Overwrite $false` | Skips existing markdown files; only creates new entry files |
+| `-Overwrite $true` | Recreates markdown files, overwriting existing ones |
 
 **Examples:**
 
 ```powershell
-# Skip existing files (default behavior)
+# Overwrite existing files (default behavior)
 .\ConvertToMarkdown.ps1
 
 # Force overwrite all files
@@ -92,6 +97,8 @@ The script supports an optional `Overwrite` parameter to control whether existin
 # Edit config.psd1 and set: Overwrite = $true
 # Then run: .\ConvertToMarkdown.ps1
 ```
+
+Attachments are now only copied/created when missing. Existing attachment files are always skipped.
 
 When files are skipped, they are logged to the console with format: `Skipped: C:\path\to\file.md`
 
@@ -143,6 +150,6 @@ Each `.md` file contains your journal entry with metadata (location, date, attac
 - **Solution**: Ensure you have read/write permissions to the `ZipFolder` and destination directories
 
 **Issue**: Files not being created when expected
-- **Solution**: Check if files already exist. If `Overwrite=false` (default), existing files are skipped. Use `-Overwrite $true` to force recreation, or manually delete existing files
+- **Solution**: Check if files already exist. Markdown files follow the `Overwrite` setting (`$true` by default). Attachments are only copied when missing; delete an attachment file manually if you need to recreate it
 
 
