@@ -592,22 +592,6 @@ $content$attachmentsSection$locationSection
     }
 }
 
-Log-Message "================================"
-Log-Message "Markdown conversion completed"
-Log-Message "================================"
-Log-Message "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
-Log-Message "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
-Log-Message "MOV Converted to MP4: $movConvertedToMp4"
-Log-Message "Files created in: $diariumFolder"
-Log-Message "================================"
-
-Write-Host ""
-Write-Host "Markdown conversion completed. Files created in '$diariumFolder'"
-Write-Host ""
-Write-Host "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
-Write-Host "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
-Write-Host "MOV Converted to MP4: $movConvertedToMp4"
-
 # Generate index files
 Log-Message "================================"
 Log-Message "Generating index files"
@@ -783,4 +767,11 @@ foreach ($yearFolder in $yearFolders) {
 }
 
 Log-Message "Index generation completed"
-
+Log-Message "================================"
+Log-Message "Markdown conversion completed"
+Log-Message "================================"
+Log-Message "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
+Log-Message "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
+Log-Message "MOV Converted to MP4: $movConvertedToMp4"
+Log-Message "Files created in: $diariumFolder"
+Log-Message "================================"
