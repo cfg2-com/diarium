@@ -331,6 +331,7 @@ $entriesSkipped = 0
 $attachmentsWritten = 0
 $attachmentsSkipped = 0
 $movConvertedToMp4 = 0
+$movNotConverted = 0
 
 # Track entries per day to handle duplicates with the same timestamp
 $entriesPerDay = @{}
@@ -492,6 +493,9 @@ foreach ($entry in $entries) {
                 }
                 elseif ($outputExtension -in @('.avi', '.mov', '.mkv', '.flv')) {
                     # Other video formats - create link since they may not be natively supported
+                    if ($fileExtension -eq '.mov' -and -not $convertMovToMp4) {
+                        $movNotConverted++
+                    }
                     $attachmentsSection += "`n[🎬 $attFileName](./attachments/$prefixedFileName)`n"
                 }
                 else {
@@ -515,6 +519,9 @@ foreach ($entry in $entries) {
                     $attachmentsSection += "</video>`n"
                 }
                 elseif ($outputExtension -in @('.avi', '.mov', '.mkv', '.flv')) {
+                    if ($fileExtension -eq '.mov' -and -not $convertMovToMp4) {
+                        $movNotConverted++
+                    }
                     $attachmentsSection += "`n[🎬 $attFileName](./attachments/$prefixedFileName)`n"
                 }
                 else {
@@ -798,5 +805,6 @@ Log-Message "================================"
 Log-Message "Entries Created/Replaced/Skipped: $entriesWritten/$entriesReplaced/$entriesSkipped"
 Log-Message "Attachments Written/Skipped: $attachmentsWritten/$attachmentsSkipped"
 Log-Message "MOV Converted to MP4: $movConvertedToMp4"
+Log-Message "MOV Files NOT Converted: $movNotConverted"
 Log-Message "Files created in: $diariumFolder"
 Log-Message "================================"
