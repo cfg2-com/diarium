@@ -19,10 +19,15 @@ If $false, skips existing markdown files and logs them as skipped.
 If $true, converts .mov attachments to .mp4 using ffmpeg (if available).
 If $false (default), keeps .mov attachments as-is.
 
+.PARAMETER CleanupOnSuccess
+If $true (default), deletes the zip file after successful conversion.
+If $false, keeps the zip file.
+
 .EXAMPLE
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium'
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium' -Overwrite $true
 .\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium' -FFmpegMovToMp4 $true
+.\ConvertToMarkdown.ps1 -ZipFolder 'C:\Exports\Diarium' -CleanupOnSuccess $false
 
 .NOTES
 If -ZipFolder is not provided, the script reads ZipFolder from
@@ -33,6 +38,9 @@ config.psd1 in the script folder (default: $true).
 
 If -FFmpegMovToMp4 is not provided, the script reads FFmpegMovToMp4 from
 config.psd1 in the script folder (default: $false).
+
+If -CleanupOnSuccess is not provided, the script reads CleanupOnSuccess from
+config.psd1 in the script folder (default: $true).
 #>
 param(
     [Parameter(Mandatory = $false)]
@@ -42,7 +50,10 @@ param(
     [bool]$Overwrite = $true,
 
     [Parameter(Mandatory = $false)]
-    [bool]$FFmpegMovToMp4 = $false
+    [bool]$FFmpegMovToMp4 = $false,
+
+    [Parameter(Mandatory = $false)]
+    [bool]$CleanupOnSuccess = $true
 )
 
 Set-StrictMode -Version Latest
@@ -175,6 +186,10 @@ if (Test-Path -LiteralPath $configPath) {
 
     if (-not $PSBoundParameters.ContainsKey('FFmpegMovToMp4') -and $null -ne $config -and $config.ContainsKey('FFmpegMovToMp4')) {
         $FFmpegMovToMp4 = [bool]$config.FFmpegMovToMp4
+    }
+
+    if (-not $PSBoundParameters.ContainsKey('CleanupOnSuccess') -and $null -ne $config -and $config.ContainsKey('CleanupOnSuccess')) {
+        $CleanupOnSuccess = [bool]$config.CleanupOnSuccess
     }
 }
 
@@ -824,6 +839,45 @@ foreach ($yearFolder in $yearFolders) {
 }
 
 Log-Message "Index generation completed"
+
+# Cleanup if CleanupOnSuccess is true and there are no errors
+if ($CleanupOnSuccess -and $entriesFailedToWrite -eq 0 -and $attachmentsFailedToCopy -eq 0) {
+    Log-Message "================================"
+    Log-Message "Cleaning up temporary files..."
+    Log-Message "================================"
+    
+    try {
+        # Remove .zip.converted file
+        $convertedZipFiles = @(Get-ChildItem -LiteralPath $ZipFolder -Filter '*.zip.converted' -File -ErrorAction SilentlyContinue)
+        foreach ($file in $convertedZipFiles) {
+            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop
+            Log-Message "Removed: $($file.Name)"
+        }
+        
+        # Remove .json file
+        $jsonFiles = @(Get-ChildItem -LiteralPath $ZipFolder -Filter '*.json' -File -ErrorAction SilentlyContinue)
+        foreach ($file in $jsonFiles) {
+            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop
+            Log-Message "Removed: $($file.Name)"
+        }
+        
+        # Remove *-media folder
+        $mediaFolders = @(Get-ChildItem -LiteralPath $ZipFolder -Filter '*-media' -Directory -ErrorAction SilentlyContinue)
+        foreach ($folder in $mediaFolders) {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop
+            Log-Message "Removed folder: $($folder.Name)"
+        }
+        
+        Log-Message "Cleanup completed successfully"
+    }
+    catch {
+        Log-Message "ERROR during cleanup: $_"
+    }
+}
+elseif ($CleanupOnSuccess -and ($entriesFailedToWrite -gt 0 -or $attachmentsFailedToCopy -gt 0)) {
+    Log-Message "⚠ Skipping cleanup due to processing errors (entries failed: $entriesFailedToWrite, attachments failed: $attachmentsFailedToCopy)"
+}
+
 Log-Message "================================"
 Log-Message "Markdown conversion completed"
 Log-Message "================================"

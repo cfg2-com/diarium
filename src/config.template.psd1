@@ -3,4 +3,5 @@
     ZipFolder = ''
     Overwrite = $true
     FFmpegMovToMp4 = $false
+    CleanupOnSuccess = $true
 }
