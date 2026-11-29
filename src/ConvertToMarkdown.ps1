@@ -361,6 +361,7 @@ foreach ($entry in $entries) {
     $attachments = if ($entry | Get-Member -Name attachments -ErrorAction SilentlyContinue) { $entry.attachments } else { $null }
     $location = if ($entry | Get-Member -Name location -ErrorAction SilentlyContinue) { $entry.location } else { $null }
     $tags = if ($entry | Get-Member -Name tags -ErrorAction SilentlyContinue) { $entry.tags } else { $null }
+    $people = if ($entry | Get-Member -Name people -ErrorAction SilentlyContinue) { $entry.people } else { $null }
     
     # Normalize special characters in heading
     $heading = Normalize-SpecialCharacters -Text $heading
@@ -573,12 +574,12 @@ foreach ($entry in $entries) {
         continue
     }
     
-    # Build frontmatter with tags
     # Extract latitude and longitude from location array
     [array]$locationArray = @($location)
     $latitude = if ($locationArray.Length -gt 0) { $locationArray[0] } else { $null }
     $longitude = if ($locationArray.Length -gt 1) { $locationArray[1] } else { $null }
     
+    # Build frontmatter with tags
     [array]$tagsArray = @()
     if ($null -ne $tags) {
         if ($tags -is [array]) {
@@ -589,6 +590,17 @@ foreach ($entry in $entries) {
         }
     }
     
+    # Build frontmatter with people
+    [array]$peopleArray = @()
+    if ($null -ne $people) {
+        if ($people -is [array]) {
+            $peopleArray = $people
+        }
+        elseif ($people -is [string] -and -not [string]::IsNullOrWhiteSpace($people)) {
+            $peopleArray = @($people)
+        }
+    }
+    
     # Format tags for YAML
     $tagsYaml = ""
     if ($tagsArray.Count -gt 0) {
@@ -596,6 +608,14 @@ foreach ($entry in $entries) {
     }
     else {
         $tagsYaml = "tags:"
+    }
+
+    $peopleYaml = ""
+    if ($peopleArray.Count -gt 0) {
+        $peopleYaml = "people:`n" + ($peopleArray | ForEach-Object { "  - $_" } | Out-String).TrimEnd()
+    }
+    else {
+        $peopleYaml = "people:"
     }
     
     # Build header first to determine the title to use in frontmatter
@@ -617,6 +637,7 @@ date: $dateString
 latitude: $(if ($null -ne $latitude) { $latitude } else { "" })
 longitude: $(if ($null -ne $longitude) { $longitude } else { "" })
 $tagsYaml
+$peopleYaml
 ---
 "@
     
