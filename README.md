@@ -9,6 +9,7 @@ Scripts and utilities for exporting and converting [Diarium](https://diariumapp.
 - [Configuration](#configuration)
 - [Usage](#usage)
   - [Overwrite Parameter](#overwrite-parameter)
+  - [FFmpegMovToMp4 Parameter](#ffmpegmovtomp4-parameter)
   - [CleanupOnSuccess Parameter](#cleanuponsuccess-parameter)
 - [ConvertToMarkdown.ps1](#convertttomarkdownps1)
 - [Output Format](#output-format)
@@ -108,6 +109,45 @@ The script supports an optional `Overwrite` parameter to control whether existin
 Attachments are now only copied/created when missing. Existing attachment files are always skipped.
 
 When files are skipped, they are logged to the console with format: `Skipped: C:\path\to\file.md`
+
+### FFmpegMovToMp4 Parameter
+
+The optional `FFmpegMovToMp4` parameter controls whether `.mov` attachments are converted to `.mp4`:
+
+| Setting | Behavior |
+|---------|----------|
+| `-FFmpegMovToMp4 $false` | Keeps `.mov` attachments without conversion (default) |
+| `-FFmpegMovToMp4 $true` | Converts `.mov` attachments to `.mp4` when `ffmpeg` is available |
+
+FFmpeg must be installed and available on `PATH`. If FFmpeg is not found or a conversion fails, the script keeps the original `.mov` attachment.
+
+Converting `.mov` attachments to `.mp4` is necessary to embed the videos in the Markdown file so they can be played directly. Without conversion, `.mov` videos are only linked to from the Markdown.
+
+Install FFmpeg from PowerShell or Command Prompt with [WinGet](https://learn.microsoft.com/windows/package-manager/winget/):
+
+```powershell
+winget install --id Gyan.FFmpeg --exact
+```
+
+Open a new terminal after installation, then verify that FFmpeg is available:
+
+```powershell
+ffmpeg -version
+```
+
+**Examples:**
+
+```powershell
+# Convert MOV attachments when FFmpeg is available
+.\ConvertToMarkdown.ps1 -FFmpegMovToMp4 $true
+
+# Keep MOV attachments without conversion
+.\ConvertToMarkdown.ps1 -FFmpegMovToMp4 $false
+
+# Or configure in config.psd1
+# Edit config.psd1 and set: FFmpegMovToMp4 = $true
+# Then run: .\ConvertToMarkdown.ps1
+```
 
 ### CleanupOnSuccess Parameter
 
